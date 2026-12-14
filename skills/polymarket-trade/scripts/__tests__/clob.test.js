@@ -6,13 +6,16 @@ import { tmpdir } from 'os';
 // Mock the clob-client to avoid real network calls
 vi.mock('@polymarket/clob-client', () => {
   class MockClobClient {
-    constructor(host, chainId, signer, creds, sigType, addr) {
+    constructor(host, chainId, signer, creds, sigType, addr, geoBlockToken, useServerTime, builderConfig) {
       this.host = host;
       this.chainId = chainId;
       this.signer = signer;
       this.creds = creds;
       this.sigType = sigType;
       this.addr = addr;
+      this.geoBlockToken = geoBlockToken;
+      this.useServerTime = useServerTime;
+      this.builderConfig = builderConfig;
     }
   }
 
@@ -78,6 +81,57 @@ describe('createL2Client', () => {
       const client = await createL2Client(mockCfg, mockWallet, join(dir, '.polymarket_clob'));
       expect(client.creds).toEqual({ key: 'k', secret: 's', passphrase: 'p' });
       expect(client.addr).toBe('0xDeAdBeEf');
+      expect(client.geoBlockToken).toBeUndefined();
+      expect(client.useServerTime).toBeUndefined();
+      expect(client.builderConfig).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  it('passes opt-in local BuilderConfig as arg #9 when POLY_BUILDER_API_* are set', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pm-creds-'));
+    try {
+      const credsPath = join(dir, '.polymarket_clob');
+      writeFileSync(credsPath, JSON.stringify({ key: 'k', secret: 's', passphrase: 'p' }));
+      const cfg = {
+        ...mockCfg,
+        env: {
+          POLY_BUILDER_API_KEY: 'bkey',
+          POLY_BUILDER_SECRET: 'bsec',
+          POLY_BUILDER_PASSPHRASE: 'bpass',
+        },
+      };
+      const client = await createL2Client(cfg, mockWallet, credsPath);
+      expect(client.builderConfig).toBeDefined();
+      expect(client.builderConfig.localBuilderCreds).toEqual({
+        key: 'bkey',
+        secret: 'bsec',
+        passphrase: 'bpass',
+      });
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  it('passes opt-in remote BuilderConfig as arg #9 when POLY_BUILDER_REMOTE_URL is set', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pm-creds-'));
+    try {
+      const credsPath = join(dir, '.polymarket_clob');
+      writeFileSync(credsPath, JSON.stringify({ key: 'k', secret: 's', passphrase: 'p' }));
+      const cfg = {
+        ...mockCfg,
+        env: {
+          POLY_BUILDER_REMOTE_URL: 'https://builder.example.com/sign',
+          POLY_BUILDER_REMOTE_TOKEN: 'tok-123',
+        },
+      };
+      const client = await createL2Client(cfg, mockWallet, credsPath);
+      expect(client.builderConfig).toBeDefined();
+      expect(client.builderConfig.remoteBuilderConfig).toEqual({
+        url: 'https://builder.example.com/sign',
+        token: 'tok-123',
+      });
     } finally {
       rmSync(dir, { recursive: true });
     }
